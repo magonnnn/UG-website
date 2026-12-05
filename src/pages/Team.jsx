@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabaseClient";
 import eseaIcon from "../assets/esea.png";
 import redirectIcon from "../assets/redirect.svg";
 import CoachBadge from "../components/CoachBadge";
+import { getMatchResultScores, getMatchTeamScore } from "../lib/matchScore";
 
 const teamMatchSelect = `
     id,
@@ -12,6 +13,8 @@ const teamMatchSelect = `
     team_2_id,
     team_1_score,
     team_2_score,
+    team_1_map_score,
+    team_2_map_score,
     finished,
     cancelled,
     team_2_name,
@@ -511,8 +514,10 @@ const Team = () => {
                                 const hasLiveScore = !match.finished && !match.cancelled &&
                                     (match.team_1_score != null || match.team_2_score != null);
                                 const isTeam1 = String(match.team_1_id) === String(teamId);
-                                const ownScore = isTeam1 ? match.team_1_score : match.team_2_score;
-                                const opponentScore = isTeam1 ? match.team_2_score : match.team_1_score;
+                                const [ownScore, opponentScore] = getMatchResultScores(
+                                    match,
+                                    isTeam1 ? 0 : 1,
+                                );
                                 const hasFinalScore = match.finished && !match.cancelled &&
                                     ownScore != null && opponentScore != null;
                                 const result = hasFinalScore
@@ -524,8 +529,14 @@ const Team = () => {
                                     : null;
                                 const firstTeam = isTeam1 ? match.team_1 : match.team_2;
                                 const secondTeam = isTeam1 ? match.team_2 : match.team_1;
-                                const firstTeamScore = isTeam1 ? match.team_1_score : match.team_2_score;
-                                const secondTeamScore = isTeam1 ? match.team_2_score : match.team_1_score;
+                                const firstTeamScore = getMatchTeamScore(
+                                    match,
+                                    isTeam1 ? 0 : 1,
+                                );
+                                const secondTeamScore = getMatchTeamScore(
+                                    match,
+                                    isTeam1 ? 1 : 0,
+                                );
                                 const firstTeamName = firstTeam?.name ??
                                     (isTeam1 ? "Drużyna 1" : match.team_2_name ?? "Drużyna 2");
                                 const secondTeamName = secondTeam?.name ??
@@ -559,7 +570,7 @@ const Team = () => {
                                                     {match.cancelled
                                                         ? "-"
                                                         : match.finished || hasLiveScore
-                                                            ? `${firstTeamScore ?? "-"} : ${secondTeamScore ?? "-"}`
+                                                            ? `${firstTeamScore} - ${secondTeamScore}`
                                                             : "VS"}
                                                 </span>
                                                 <span className="min-w-0 truncate">{secondTeamName}</span>

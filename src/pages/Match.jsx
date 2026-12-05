@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import clockIcon from "../assets/clock.svg";
+import { formatMatchScore } from "../lib/matchScore";
 
 const Match = () => {
     const location = useLocation();
@@ -29,6 +30,8 @@ const Match = () => {
                     faceit_match_id,
                     team_1_score,
                     team_2_score,
+                    team_1_map_score,
+                    team_2_map_score,
                     finished,
                     cancelled,
                     team_1:teams!matches_team_1_id_fkey (
@@ -455,9 +458,9 @@ const Match = () => {
                 <div className="order-2 text-center">
                     <span className={`text-2xl font-black tabular-nums sm:text-4xl ${match.finished ? "text-white" : hasLiveScore ? "text-gray-400" : "tracking-widest text-gray-500"}`}>
                         {match.cancelled
-                            ? "—"
+                            ? "-"
                             : match.finished || hasLiveScore
-                                ? `${match.team_1_score ?? "-"} : ${match.team_2_score ?? "-"}`
+                                ? formatMatchScore(match)
                                 : "VS"}
                     </span>
                 </div>

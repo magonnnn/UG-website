@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { getMatchTeamScore } from "../lib/matchScore";
 import redirectIcon from "../assets/redirect.svg";
 import faceitLogo from "../assets/faceit-logo.webp"
 import CoachBadge from "../components/CoachBadge";
@@ -245,6 +246,8 @@ const Player = () => {
                     faceit_match_id,
                     team_1_score,
                     team_2_score,
+                    team_1_map_score,
+                    team_2_map_score,
                     team_2_name,
                     league:tournaments!matches_league_fkey(name),
                     team_1:teams!matches_team_1_id_fkey(id, name, faceit_id),
@@ -440,7 +443,11 @@ const Player = () => {
                     ? match.team_1?.name
                     : null,
             score: ownScore != null && opponentScore != null
-                ? `${ownScore} : ${opponentScore}`
+                ? match.faceit_match_id &&
+                    match.team_1_map_score != null &&
+                    match.team_2_map_score != null
+                    ? `${getMatchTeamScore(match, playerTeamIndex)} - ${getMatchTeamScore(match, playerTeamIndex === 0 ? 1 : 0)}`
+                    : `${ownScore} : ${opponentScore}`
                 : "-",
         };
     }).filter((match) => match.stats);

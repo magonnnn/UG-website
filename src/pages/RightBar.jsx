@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabaseClient"
 import { Link } from "react-router-dom";
 import rankingIcon from "../assets/ranking.svg";
 import matchIcon from "../assets/match.svg";
+import { getMatchTeamScore } from "../lib/matchScore";
 import clockIcon from "../assets/clock.svg";
 
 const RightBar = () => {
@@ -54,6 +55,8 @@ const RightBar = () => {
                     faceit_match_id,
                     team_1_score,
                     team_2_score,
+                    team_1_map_score,
+                    team_2_map_score,
                     finished,
                     cancelled,
                     league:tournaments!matches_league_fkey(
@@ -257,8 +260,8 @@ const RightBar = () => {
                                             {[match.team_1, match.team_2].map((team, index) => {
                                                 const name = index === 0 ? team1Name : team2Name;
                                                 const score = index === 0
-                                                    ? match.team_1_score
-                                                    : match.team_2_score;
+                                                    ? getMatchTeamScore(match, 0)
+                                                    : getMatchTeamScore(match, 1);
                                                 const logoUrl = getLogoUrl(team?.logo) ??
                                                     (index === 1 ? match.team_2_logo_url : null);
 
@@ -284,7 +287,7 @@ const RightBar = () => {
                                                             {name}
                                                         </span>
                                                         <span className="shrink-0 font-semibold tabular-nums text-gray-300">
-                                                            {score}
+                                                            {score === "-" ? "" : score}
                                                         </span>
                                                     </div>
                                                 );
@@ -303,7 +306,7 @@ const RightBar = () => {
                                                         hour: "2-digit",
                                                         minute: "2-digit",
                                                     })
-                                                    : "—"}
+                                                    : "-"}
                                             </time>
                                             <span
                                                 className="max-w-24 truncate text-xs text-gray-500"
