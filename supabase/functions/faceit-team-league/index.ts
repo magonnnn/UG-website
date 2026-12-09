@@ -16,7 +16,7 @@ const FACEIT_MAX_RETRIES = 3;
 const UNKNOWN_NAME_RETRY_INTERVAL_MS = 60 * 60 * 1000;
 const RESULTS_SYNC_INTERVAL_MS = 60 * 1000;
 const LIVE_MATCH_SYNC_INTERVAL_MS = 15 * 1000;
-const RESULTS_SYNC_VERSION = 5;
+const RESULTS_SYNC_VERSION = 7;
 
 class FaceitRequestError extends Error {
   status: number;
@@ -61,15 +61,23 @@ type FaceitScheduledMatch = {
     score?: Record<string, string | number>;
     factions?: Record<string, { score?: string | number }>;
   }>;
-  detailedResults?: Array<{
+  summaryResults?: {
     factions?: Record<string, { score?: string | number }>;
-  }>;
+  };
   detailed_results?: Array<{
     factions?: Record<string, { score?: string | number }>;
+    finished?: boolean;
+    status?: string;
+  }>;
+  detailedResults?: Array<{
+    factions?: Record<string, { score?: string | number }>;
+    finished?: boolean;
+    status?: string;
   }>;
 };
 
 type MatchScorePair = [number | null, number | null];
+type MapScorePair = [number, number];
 type FaceitTeamProfile = {
   name: string | null;
   logoUrl: string | null;
@@ -121,12 +129,24 @@ function getFactionScore(
   match: FaceitScheduledMatch,
   faction: FaceitFaction,
 ): number | null {
+  const summaryResults = match.summaryResults;
   const results = Array.isArray(match.results)
     ? match.results[0]
     : match.results;
   const detailedResults = (match.detailedResults ?? match.detailed_results)?.[0];
   const factionIndex = match.factions?.indexOf(faction) ?? -1;
-  const score = faction.score ??
+  const score =
+    (faction.faction_id
+      ? summaryResults?.factions?.[faction.faction_id]?.score
+      : null) ??
+    (faction.id ? summaryResults?.factions?.[faction.id]?.score : null) ??
+    (faction.premade_team_id
+      ? summaryResults?.factions?.[faction.premade_team_id]?.score
+      : null) ??
+    (factionIndex >= 0
+      ? summaryResults?.factions?.[`faction${factionIndex + 1}`]?.score
+      : null) ??
+    faction.score ??
     (faction.faction_id ? results?.score?.[faction.faction_id] : null) ??
     (faction.id ? results?.score?.[faction.id] : null) ??
     (faction.premade_team_id
@@ -170,6 +190,93 @@ function parseScore(value: unknown): number | null {
   return Number.isFinite(score) && score >= 0 ? score : null;
 }
 
+function getMapScores(
+  details: unknown,
+  factionKeys: [string[], string[]],
+  ownFactionIndex: number,
+  includeUndecidedMaps: boolean,
+): MapScorePair | null {
+  if (!Array.isArray(details)) return null;
+
+  const scores: MapScorePair = [0, 0];
+  let decidedMaps = 0;
+
+  for (const detail of details) {
+    if (typeof detail !== "object" || detail === null) continue;
+
+    const record = detail as Record<string, unknown>;
+    const result = typeof record.factions === "object" &&
+        record.factions !== null
+      ? record.factions as Record<string, unknown>
+      : null;
+    const readScore = (keys: string[]) => {
+      for (const key of keys) {
+        const faction = result?.[key];
+        if (typeof faction !== "object" || faction === null) continue;
+
+        const score = parseScore((faction as Record<string, unknown>).score);
+        if (score !== null) return score;
+      }
+
+      return null;
+    };
+    const score1 = readScore(factionKeys[0]);
+    const score2 = readScore(factionKeys[1]);
+
+    if (score1 === null || score2 === null || score1 === score2) continue;
+
+    const hasCompletionStatus = typeof record.finished === "boolean" ||
+      typeof record.status === "string";
+    const mapIsFinished = record.finished === true ||
+      (typeof record.status === "string" &&
+        record.status.toLowerCase().includes("finished")) ||
+      (!hasCompletionStatus &&
+        Math.max(score1, score2) >= 13 &&
+        Math.abs(score1 - score2) >= 2);
+    if (!includeUndecidedMaps && !mapIsFinished) continue;
+
+    const winnerIndex = score1 > score2 ? 0 : 1;
+    scores[winnerIndex === ownFactionIndex ? 0 : 1] += 1;
+    decidedMaps += 1;
+  }
+
+  return decidedMaps > 0 ? scores : null;
+}
+
+function getSeriesMapScores(
+  summaryResults: unknown,
+  factionKeys: [string[], string[]],
+  ownFactionIndex: number,
+): MapScorePair | null {
+  if (typeof summaryResults !== "object" || summaryResults === null) {
+    return null;
+  }
+
+  const record = summaryResults as Record<string, unknown>;
+  const factions = typeof record.factions === "object" &&
+      record.factions !== null
+    ? record.factions as Record<string, unknown>
+    : null;
+  const readScore = (keys: string[]) => {
+    for (const key of keys) {
+      const faction = factions?.[key];
+      if (typeof faction !== "object" || faction === null) continue;
+
+      const score = parseScore((faction as Record<string, unknown>).score);
+      if (score !== null) return score;
+    }
+
+    return null;
+  };
+  const faction1Score = readScore(factionKeys[0]);
+  const faction2Score = readScore(factionKeys[1]);
+
+  if (faction1Score === null || faction2Score === null) return null;
+  return ownFactionIndex === 0
+    ? [faction1Score, faction2Score]
+    : [faction2Score, faction1Score];
+}
+
 function getMatchDetailScores(
   detail: unknown,
   ownFactionIndex: number,
@@ -180,6 +287,15 @@ function getMatchDetailScores(
   const payload = typeof record.payload === "object" && record.payload !== null
     ? record.payload as Record<string, unknown>
     : record;
+  const summaryResults = typeof payload.summaryResults === "object" &&
+      payload.summaryResults !== null
+    ? payload.summaryResults as Record<string, unknown>
+    : null;
+  const summaryFactions =
+    typeof summaryResults?.factions === "object" &&
+      summaryResults.factions !== null
+      ? summaryResults.factions as Record<string, unknown>
+      : {};
   const results = Array.isArray(payload.results)
     ? payload.results[0]
     : payload.results;
@@ -220,19 +336,45 @@ function getMatchDetailScores(
 
   const faction1 = readFactionScore("faction1");
   const faction2 = readFactionScore("faction2");
+  const summaryFaction1 = parseScore(
+    (summaryFactions.faction1 as Record<string, unknown> | undefined)?.score,
+  );
+  const summaryFaction2 = parseScore(
+    (summaryFactions.faction2 as Record<string, unknown> | undefined)?.score,
+  );
   return ownFactionIndex === 0
-    ? [faction1, faction2]
-    : [faction2, faction1];
+    ? [summaryFaction1 ?? faction1, summaryFaction2 ?? faction2]
+    : [summaryFaction2 ?? faction2, summaryFaction1 ?? faction1];
 }
 
-async function fetchMatchDetailScores(
-  matchId: string,
-  ownFactionIndex: number,
-): Promise<MatchScorePair> {
-  const detail = await fetchFaceitJson(
-    `${FACEIT_BASE_URL}/match/v2/match/${encodeURIComponent(matchId)}`,
+function getMatchDetailMapScores(
+  detail: unknown,
+  team1FactionIndex: number,
+): MapScorePair | null {
+  if (typeof detail !== "object" || detail === null) return null;
+
+  const record = detail as Record<string, unknown>;
+  const payload = typeof record.payload === "object" && record.payload !== null
+    ? record.payload as Record<string, unknown>
+    : record;
+  const summaryResults = payload.summaryResults ?? payload.summary_results;
+  const factionKeys: [string[], string[]] = [["faction1"], ["faction2"]];
+  const possibleScores = [
+    getSeriesMapScores(summaryResults, factionKeys, team1FactionIndex),
+    getMapScores(
+      payload.detailedResults ?? payload.detailed_results,
+      factionKeys,
+      team1FactionIndex,
+      true,
+    ),
+    getMapScores(payload.results, factionKeys, team1FactionIndex, true),
+  ].filter((scores): scores is MapScorePair => scores !== null);
+
+  return possibleScores.reduce<MapScorePair | null>(
+    (best, scores) =>
+      !best || scores[0] + scores[1] > best[0] + best[1] ? scores : best,
+    null,
   );
-  return getMatchDetailScores(detail, ownFactionIndex);
 }
 
 function parseScheduledTime(value: string | number | undefined): string | null {
@@ -334,6 +476,25 @@ function getDataApiMatchScore(
       : undefined);
 
   return parseScore(score);
+}
+
+function getDataApiMapScores(
+  match: FaceitScheduledMatch,
+  ownFactionKey: string,
+): MapScorePair | null {
+  const details = match.detailed_results ?? match.detailedResults;
+  const factionKeys: [string[], string[]] = ["faction1", "faction2"].map(
+    (factionKey) => [
+      factionKey,
+      match.teams?.[factionKey]?.faction_id,
+    ].filter((key): key is string => typeof key === "string" && key.length > 0),
+  ) as [string[], string[]];
+  const ownFactionIndex = ownFactionKey.toLowerCase() === "faction1" ? 0 : 1;
+  return getSeriesMapScores(
+    match.summaryResults,
+    factionKeys,
+    ownFactionIndex,
+  ) ?? getMapScores(details, factionKeys, ownFactionIndex, false);
 }
 
 function normalizeTeamName(name: string): string {
@@ -600,6 +761,10 @@ async function syncUpcomingFixtures(
     time: string;
     team_1_score: number | null;
     team_2_score: number | null;
+    team_1_map_score: number | null;
+    team_2_map_score: number | null;
+    team_1_faction_index: number;
+    team_map_score_verified: boolean;
     finished: boolean;
     opponent_faceit_team_id: string | null;
     opponent_logo_url: string | null;
@@ -617,7 +782,18 @@ async function syncUpcomingFixtures(
     }
     return profile;
   };
-  const matchScoreCache = new Map<string, Promise<MatchScorePair>>();
+  const matchDetailsCache = new Map<string, Promise<unknown>>();
+  const getMatchDetail = (matchId: string) => {
+    let detailRequest = matchDetailsCache.get(matchId);
+    if (!detailRequest) {
+      detailRequest = fetchFaceitJson(
+        `${FACEIT_BASE_URL}/match/v2/match/${encodeURIComponent(matchId)}`,
+      );
+      matchDetailsCache.set(matchId, detailRequest);
+    }
+
+    return detailRequest;
+  };
   const now = Date.now();
   for (const championshipId of [currentChampionshipId]) {
     const queries = [
@@ -676,17 +852,12 @@ async function syncUpcomingFixtures(
           }
 
           if (isFinished && (ownScore === null || opponentScore === null)) {
-            let scoreRequest = matchScoreCache.get(matchId);
-            if (!scoreRequest) {
-              scoreRequest = fetchMatchDetailScores(
-                matchId,
+            try {
+              const details = await getMatchDetail(matchId);
+              const [detailOwnScore, detailOpponentScore] = getMatchDetailScores(
+                details,
                 factions?.indexOf(ownFaction) ?? 0,
               );
-              matchScoreCache.set(matchId, scoreRequest);
-            }
-
-            try {
-              const [detailOwnScore, detailOpponentScore] = await scoreRequest;
               ownScore ??= detailOwnScore;
               opponentScore ??= detailOpponentScore;
             } catch (error) {
@@ -725,6 +896,38 @@ async function syncUpcomingFixtures(
             existingFixture?.team_1_score ?? null;
           const team2Score = orderedTeams.team_2_score ??
             existingFixture?.team_2_score ?? null;
+          const detailedResults = match.detailed_results ??
+            match.detailedResults;
+          const faction1Index = factions?.indexOf(ownFaction) ?? 0;
+          const team1FactionIndex =
+            String(orderedTeams.team_1_id) === String(team.id)
+              ? faction1Index
+              : 1 - faction1Index;
+          const factionKeys = (factions ?? []).map((faction, index) => [
+            `faction${index + 1}`,
+            faction.faction_id,
+            faction.id,
+            faction.premade_team_id,
+          ].filter((key): key is string => typeof key === "string" && key.length > 0));
+          const orderedFactionKeys: [string[], string[]] = [
+            factionKeys[0] ?? [],
+            factionKeys[1] ?? [],
+          ];
+          const ownMapScores = getSeriesMapScores(
+            match.summaryResults,
+            orderedFactionKeys,
+            faction1Index,
+          ) ?? getMapScores(
+            detailedResults,
+            orderedFactionKeys,
+            faction1Index,
+            isFinished,
+          );
+          const orderedMapScores = ownMapScores
+            ? String(orderedTeams.team_1_id) === String(team.id)
+              ? ownMapScores
+              : [ownMapScores[1], ownMapScores[0]] as MapScorePair
+            : null;
           fixtures.set(matchId, {
             faceit_match_id: matchId,
             ...orderedTeams,
@@ -734,6 +937,18 @@ async function syncUpcomingFixtures(
             time: matchTime,
             team_1_score: team1Score,
             team_2_score: team2Score,
+            team_1_map_score: orderedMapScores?.[0] ??
+              existingFixture?.team_1_map_score ?? null,
+            team_2_map_score: orderedMapScores?.[1] ??
+              existingFixture?.team_2_map_score ?? null,
+            team_1_faction_index: team1FactionIndex,
+            team_map_score_verified:
+              getSeriesMapScores(
+                match.summaryResults,
+                orderedFactionKeys,
+                faction1Index,
+              ) !== null ||
+              existingFixture?.team_map_score_verified === true,
             finished: isFinished || existingFixture?.finished === true,
             opponent_faceit_team_id: opponent.premade_team_id,
             opponent_logo_url: getTeamLogoUrl(opponent) ??
@@ -789,6 +1004,23 @@ async function syncUpcomingFixtures(
             opponentFactionKey,
             opponentFactionData.faction_id,
           );
+          const ownMapScores = getDataApiMapScores(match, ownFactionKey);
+          const ownFactionIndex =
+            ownFactionKey.toLowerCase() === "faction1" ? 0 : 1;
+          const factionKeys: [string[], string[]] = ["faction1", "faction2"].map(
+            (factionKey) => [
+              factionKey,
+              match.teams?.[factionKey]?.faction_id,
+            ].filter(
+              (key): key is string =>
+                typeof key === "string" && key.length > 0,
+            ),
+          ) as [string[], string[]];
+          const ownSeriesMapScores = getSeriesMapScores(
+            match.summaryResults,
+            factionKeys,
+            ownFactionIndex,
+          );
           const opponentTeam = (opponentFactionData.faction_id
             ? knownTeams.get(opponentFactionData.faction_id)
             : undefined) ??
@@ -825,6 +1057,17 @@ async function syncUpcomingFixtures(
               existingFixture?.team_1_score ?? null,
             team_2_score: orderedTeams.team_2_score ??
               existingFixture?.team_2_score ?? null,
+            team_1_map_score: orderedTeams.team_1_id === team.id
+              ? ownMapScores?.[0] ?? existingFixture?.team_1_map_score ?? null
+              : ownMapScores?.[1] ?? existingFixture?.team_1_map_score ?? null,
+            team_2_map_score: orderedTeams.team_1_id === team.id
+              ? ownMapScores?.[1] ?? existingFixture?.team_2_map_score ?? null
+              : ownMapScores?.[0] ?? existingFixture?.team_2_map_score ?? null,
+            team_1_faction_index: orderedTeams.team_1_id === team.id
+              ? ownFactionIndex
+              : 1 - ownFactionIndex,
+            team_map_score_verified: ownSeriesMapScores !== null ||
+              existingFixture?.team_map_score_verified === true,
             finished: false,
             opponent_faceit_team_id: opponentFactionData.faction_id ?? null,
             opponent_logo_url: getTeamLogoUrl(opponentFactionData) ??
@@ -846,7 +1089,7 @@ async function syncUpcomingFixtures(
     const existingMatchesResult = await supabase
       .from("matches")
       .select(
-        "faceit_match_id, team_1_id, team_2_id, team_2_name, team_2_logo_url, team_1_score, team_2_score, finished",
+        "faceit_match_id, team_1_id, team_2_id, team_2_name, team_2_logo_url, team_1_score, team_2_score, team_1_map_score, team_2_map_score, team_map_score_verified, finished",
       )
       .in("faceit_match_id", fixtureRows.map((match) => match.faceit_match_id));
     if (existingMatchesResult.error) throw existingMatchesResult.error;
@@ -896,6 +1139,37 @@ async function syncUpcomingFixtures(
         team2LogoUrl = fetchedLogoUrl;
       }
 
+      let team1MapScore = match.team_1_map_score ??
+        (existingIsReversed
+          ? existing?.team_2_map_score
+          : existing?.team_1_map_score) ?? null;
+      let team2MapScore = match.team_2_map_score ??
+        (existingIsReversed
+          ? existing?.team_1_map_score
+          : existing?.team_2_map_score) ?? null;
+      let teamMapScoreVerified =
+        match.team_map_score_verified ||
+        existing?.team_map_score_verified === true;
+
+      if (match.finished && !teamMapScoreVerified) {
+        try {
+          const details = await getMatchDetail(match.faceit_match_id);
+          const seriesMapScores = getMatchDetailMapScores(
+            details,
+            match.team_1_faction_index,
+          );
+          if (seriesMapScores) {
+            [team1MapScore, team2MapScore] = seriesMapScores;
+            teamMapScoreVerified = true;
+          }
+        } catch (error) {
+          console.error(
+            `Unable to fetch map scores for FACEIT match ${match.faceit_match_id}:`,
+            error,
+          );
+        }
+      }
+
       return {
         faceit_match_id: match.faceit_match_id,
         team_1_id: match.team_1_id,
@@ -905,6 +1179,9 @@ async function syncUpcomingFixtures(
         time: match.time,
         team_1_score: match.team_1_score ?? existingTeam1Score ?? null,
         team_2_score: match.team_2_score ?? existingTeam2Score ?? null,
+        team_1_map_score: team1MapScore,
+        team_2_map_score: team2MapScore,
+        team_map_score_verified: teamMapScoreVerified,
         finished: match.finished,
         league: match.league,
       };

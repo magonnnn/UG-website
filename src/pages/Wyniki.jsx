@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { Link } from "react-router-dom";
 import Pagination from "../components/Pagination";
+import { formatMatchScore } from "../lib/matchScore";
 
 const Wyniki = () => {
     const [matches, setMatches] = useState([]);
@@ -28,6 +29,8 @@ const Wyniki = () => {
                 time,
                 team_1_score,
                 team_2_score,
+                team_1_map_score,
+                team_2_map_score,
                 finished,
                 cancelled
             `)
@@ -184,9 +187,9 @@ const Wyniki = () => {
                         </p>
                         <span className={`shrink-0 text-sm font-bold tabular-nums ${match.finished ? "text-white" : "text-gray-500"}`}>
                             {match.cancelled
-                                ? "—"
+                                ? "-"
                                 : match.finished || hasLiveScore
-                                    ? `${match.team_1_score ?? "-"} : ${match.team_2_score ?? "-"}`
+                                    ? formatMatchScore(match)
                                     : "vs"}
                         </span>
                     </div>

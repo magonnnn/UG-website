@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabaseClient";
 import { Link } from "react-router-dom";
 import clockIcon from "../assets/clock.svg";
 import matchIcon from "../assets/match.svg";
+import { getMatchTeamScore } from "../lib/matchScore";
 
 const getMatchDateLabel = (time) => {
     if (!time) return "";
@@ -49,6 +50,8 @@ const TopBar = () => {
                         faceit_match_id,
                         team_1_score,
                         team_2_score,
+                        team_1_map_score,
+                        team_2_map_score,
                         finished,
                         cancelled,
                         league: tournaments!matches_league_fkey(name),
@@ -207,8 +210,8 @@ const TopBar = () => {
                                         {[match.team_1, match.team_2].map((team, index) => {
                                             const name = index === 0 ? team1Name : team2Name;
                                             const score = index === 0
-                                                ? match.team_1_score
-                                                : match.team_2_score;
+                                                ? getMatchTeamScore(match, 0)
+                                                : getMatchTeamScore(match, 1);
                                             const logoUrl = getLogoUrl(team?.logo) ??
                                                 (index === 1 ? match.team_2_logo_url : null);
 
@@ -235,7 +238,7 @@ const TopBar = () => {
                                                     </span>
                                                     {isLive && (
                                                         <span className="shrink-0 font-semibold tabular-nums text-gray-300">
-                                                            {score ?? 0}
+                                                            {score === "-" ? 0 : score}
                                                         </span>
                                                     )}
                                                 </div>
