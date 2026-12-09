@@ -22,6 +22,7 @@ import Tournaments from "./pages/Tournaments";
 import Announcements from "./pages/Announcements";
 import TopBar from "./components/TopBar";
 import Wyniki from "./pages/Wyniki";
+import Awards from "./pages/Awards";
 
 const ScrollToTop = () => {
   const { key } = useLocation();
@@ -70,6 +71,7 @@ const App = () => {
               <Route path="/privacy-policy" element={<PrivacyPolicy />} />
               <Route path="/tournaments" element={<Tournaments />} />
               <Route path="/announcements" element={<Announcements />} />
+              <Route path="/awards" element={<Awards />} />
               <Route path="/results" element={<Wyniki />} />
             </Routes>
           </main>

@@ -105,6 +105,24 @@ const Navbar = () => {
         to === "/" ? location.pathname === "/" : location.pathname.startsWith(to)
     )?.[1];
 
+    const getNavItemClassName = (to, label, mobile = false) => {
+        const baseClass = mobile
+            ? "w-full rounded px-5 py-2 text-md font-semibold transition-colors"
+            : "shrink-0 rounded px-5 py-2 text-md font-semibold transition-colors";
+
+        if (to === "/awards") {
+            return `${baseClass} border border-amber-300/30 bg-gradient-to-r from-amber-400/15 via-yellow-400/10 to-amber-500/10 text-amber-200 shadow-[0_0_16px_rgb(251_191_36/8%)] hover:border-amber-200/50 hover:from-amber-300/25 hover:to-yellow-400/20 hover:text-amber-100 ${
+                activeLabel === label ? "ring-1 ring-amber-200/20" : ""
+            }`;
+        }
+
+        return `${baseClass} ${
+            activeLabel === label
+                ? "bg-white/10 text-white"
+                : "text-gray-300 hover:bg-white/5 hover:text-white"
+        }`;
+    };
+
     useEffect(() => {
         let mounted = true;
 
@@ -318,7 +336,7 @@ const Navbar = () => {
                                 key={to}
                                 to={to}
                                 onClick={() => setMenuOpen(false)}
-                                className={`${activeLabel === label ? "bg-white/10" : ""} shrink-0 rounded px-5 py-2 text-md font-semibold text-gray-300 transition-colors hover:bg-white/5 hover:text-white`}
+                                className={getNavItemClassName(to, label)}
                             >
                                 {label}
                             </Link>
@@ -465,10 +483,7 @@ const Navbar = () => {
                                     key={to}
                                     to={to}
                                     onClick={() => setMenuOpen(false)}
-                                    className={`w-full rounded px-5 py-2 text-md font-semibold transition-colors ${activeLabel === label
-                                        ? "bg-white/10 text-white"
-                                        : "text-gray-300 hover:bg-white/5 hover:text-white"
-                                        }`}
+                                    className={getNavItemClassName(to, label, true)}
                                 >
                                     {label}
                                 </Link>

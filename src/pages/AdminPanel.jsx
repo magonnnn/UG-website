@@ -194,6 +194,13 @@ const AdminPanel = () => {
     const [tournamentLogoFile, setTournamentLogoFile] = useSessionFileState("admin-tournament-logo");
     const [tournamentFinished, setTournamentFinished] = useSessionState("admin-tournament-finished", "");
     const [tournamentWinners, setTournamentWinners] = useSessionState("admin-tournament-winners", []);
+    const [polls, setPolls] = useState([]);
+    const [pollsLoading, setPollsLoading] = useState(false);
+    const [savingPoll, setSavingPoll] = useState(false);
+    const [closingPollId, setClosingPollId] = useState(null);
+    const [newPollTitle, setNewPollTitle] = useState("");
+    const [newPollDescription, setNewPollDescription] = useState("");
+    const [newPollOptions, setNewPollOptions] = useState(["", ""]);
 
 
     const [, setRosterInputs] = useSessionState(
@@ -231,8 +238,8 @@ const AdminPanel = () => {
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState({ text: "", type: "" });
 
-    const showMessage = (text, type) => setFeedback({ text, type });
-    const clearMessage = () => setFeedback({ text: "", type: "" });
+    const showMessage = useCallback((text, type) => setFeedback({ text, type }), []);
+    const clearMessage = useCallback(() => setFeedback({ text: "", type: "" }), []);
 
     const selectedTeam = teams.find(
         (team) => String(team.id) === selectedTeamId
@@ -261,6 +268,108 @@ const AdminPanel = () => {
     useEffect(() => {
         void Promise.resolve().then(loadPendingAnnouncements);
     }, [loadPendingAnnouncements]);
+
+    const loadPolls = useCallback(async () => {
+        setPollsLoading(true);
+        const { data, error } = await supabase
+            .from("polls")
+            .select("id, created_at, title, description, is_closed, poll_options(id, name)")
+            .order("created_at", { ascending: false });
+
+        if (error) {
+            console.error("Error loading polls in admin panel:", error.message);
+            showMessage(`Błąd ładowania ankiet: ${error.message}`, "error");
+            setPollsLoading(false);
+            return false;
+        }
+
+        setPolls(data ?? []);
+        setPollsLoading(false);
+        return true;
+    }, [showMessage]);
+
+    useEffect(() => {
+        void Promise.resolve().then(loadPolls);
+    }, [loadPolls]);
+
+    const createPoll = async (event) => {
+        event.preventDefault();
+        const title = newPollTitle.trim();
+        const description = newPollDescription.trim();
+        const options = newPollOptions.map((option) => option.trim());
+
+        if (!title || title.length > 120 || description.length > 1000) {
+            showMessage("Podaj tytuł ankiety (maks. 120 znaków) i opis do 1000 znaków.", "error");
+            return;
+        }
+        if (
+            options.length < 2 ||
+            options.length > 20 ||
+            options.some((option) => !option || option.length > 120)
+        ) {
+            showMessage("Ankieta musi mieć od 2 do 20 niepustych odpowiedzi (maks. 120 znaków każda).", "error");
+            return;
+        }
+        if (new Set(options.map((option) => option.toLocaleLowerCase())).size !== options.length) {
+            showMessage("Odpowiedzi w ankiecie muszą być unikalne.", "error");
+            return;
+        }
+
+        setSavingPoll(true);
+        clearMessage();
+        try {
+            const { error } = await supabase.rpc("create_poll", {
+                p_title: title,
+                p_description: description || null,
+                p_options: options,
+            });
+
+            if (error) {
+                console.error("Error creating poll:", error.message);
+                showMessage(`Błąd tworzenia ankiety: ${error.message}`, "error");
+                return;
+            }
+
+            setNewPollTitle("");
+            setNewPollDescription("");
+            setNewPollOptions(["", ""]);
+            window.dispatchEvent(new Event("polls-updated"));
+            if (await loadPolls()) showMessage("Ankieta została utworzona.", "success");
+        } catch (error) {
+            console.error("Unexpected error creating poll:", error);
+            showMessage("Nie udało się utworzyć ankiety.", "error");
+        } finally {
+            setSavingPoll(false);
+        }
+    };
+
+    const closePoll = async (poll) => {
+        if (!window.confirm(`Zamknąć ankietę "${poll.title}"? Użytkownicy nie będą mogli już głosować.`)) {
+            return;
+        }
+
+        setClosingPollId(String(poll.id));
+        clearMessage();
+        try {
+            const { error } = await supabase.rpc("close_poll", {
+                p_poll_id: poll.id,
+            });
+
+            if (error) {
+                console.error("Error closing poll:", error.message);
+                showMessage(`Błąd zamykania ankiety: ${error.message}`, "error");
+                return;
+            }
+
+            window.dispatchEvent(new Event("polls-updated"));
+            if (await loadPolls()) showMessage("Ankieta została zamknięta.", "success");
+        } catch (error) {
+            console.error("Unexpected error closing poll:", error);
+            showMessage("Nie udało się zamknąć ankiety.", "error");
+        } finally {
+            setClosingPollId(null);
+        }
+    };
 
     const approveAnnouncement = async (announcement) => {
         setApprovingAnnouncementId(announcement.id);
@@ -398,7 +507,7 @@ const AdminPanel = () => {
         }
 
         return !matchesResult.error && !tournamentsResult.error && !achievementsResult.error;
-    }, []);
+    }, [showMessage]);
 
     useEffect(() => {
         void Promise.resolve().then(loadMatchesAndTournaments);
@@ -2128,6 +2237,116 @@ const AdminPanel = () => {
                                         <img src={acceptIcon} alt="" aria-hidden="true" className="h-4 w-4 invert" />
                                         {approvingAnnouncementId === announcement.id ? "Publikowanie..." : "Zatwierdź i opublikuj"}
                                     </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+
+                <section className="min-w-0 border border-white/10 xl:col-span-2">
+                    <h2 className="border-b border-white/10 px-4 py-3 text-sm font-bold text-white">
+                        Ankiety
+                    </h2>
+                    <form onSubmit={createPoll} className="grid gap-3 border-b border-white/10 p-4">
+                        <label className="grid gap-1 text-sm text-gray-300">
+                            Tytuł
+                            <input
+                                value={newPollTitle}
+                                onChange={(event) => setNewPollTitle(event.target.value)}
+                                maxLength={120}
+                                required
+                                className="border border-white/10 bg-bg px-3 py-2 text-white outline-none focus:border-white/30"
+                            />
+                        </label>
+                        <label className="grid gap-1 text-sm text-gray-300">
+                            Opis
+                            <textarea
+                                value={newPollDescription}
+                                onChange={(event) => setNewPollDescription(event.target.value)}
+                                maxLength={1000}
+                                rows={2}
+                                className="resize-y border border-white/10 bg-bg px-3 py-2 text-white outline-none focus:border-white/30"
+                            />
+                        </label>
+                        <fieldset className="grid gap-2">
+                            <legend className="mb-1 text-sm font-semibold text-gray-300">Odpowiedzi</legend>
+                            {newPollOptions.map((option, index) => (
+                                <div key={index} className="flex min-w-0 gap-2">
+                                    <input
+                                        value={option}
+                                        onChange={(event) => setNewPollOptions((current) =>
+                                            current.map((value, valueIndex) =>
+                                                valueIndex === index ? event.target.value : value
+                                            )
+                                        )}
+                                        maxLength={120}
+                                        required
+                                        aria-label={`Odpowiedź ${index + 1}`}
+                                        className="min-w-0 flex-1 border border-white/10 bg-bg px-3 py-2 text-sm text-white outline-none focus:border-white/30"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setNewPollOptions((current) =>
+                                            current.filter((_, valueIndex) => valueIndex !== index)
+                                        )}
+                                        disabled={newPollOptions.length <= 2}
+                                        className="border border-white/10 px-3 text-sm text-gray-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                                        aria-label={`Usuń odpowiedź ${index + 1}`}
+                                    >
+                                        Usuń
+                                    </button>
+                                </div>
+                            ))}
+                            <button
+                                type="button"
+                                onClick={() => setNewPollOptions((current) =>
+                                    current.length < 20 ? [...current, ""] : current
+                                )}
+                                disabled={newPollOptions.length >= 20}
+                                className="w-fit text-sm font-semibold text-red-300 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                + Dodaj odpowiedź
+                            </button>
+                        </fieldset>
+                        <button
+                            type="submit"
+                            disabled={savingPoll}
+                            className="w-fit rounded bg-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {savingPoll ? "Tworzenie..." : "Utwórz ankietę"}
+                        </button>
+                    </form>
+                    {pollsLoading ? (
+                        <p className="p-4 text-sm text-gray-400">Ładowanie ankiet...</p>
+                    ) : polls.length === 0 ? (
+                        <p className="p-4 text-sm text-gray-400">Nie utworzono jeszcze ankiet.</p>
+                    ) : (
+                        <ul className="divide-y divide-white/10">
+                            {polls.map((poll) => (
+                                <li key={poll.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="min-w-0">
+                                        <h3 className="break-words font-semibold text-white">{poll.title}</h3>
+                                        <p className="mt-1 text-xs text-gray-500">
+                                            {(poll.poll_options ?? []).length} odpowiedzi
+                                            {poll.created_at
+                                                ? ` · ${new Date(poll.created_at).toLocaleDateString("pl-PL")}`
+                                                : ""}
+                                        </p>
+                                    </div>
+                                    {poll.is_closed ? (
+                                        <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                                            Zamknięta
+                                        </span>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => closePoll(poll)}
+                                            disabled={closingPollId !== null}
+                                            className="w-fit rounded border border-white/15 px-3 py-2 text-sm font-semibold text-gray-300 hover:border-red-400/40 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {closingPollId === String(poll.id) ? "Zamykanie..." : "Zamknij ankietę"}
+                                        </button>
+                                    )}
                                 </li>
                             ))}
                         </ul>

@@ -12,6 +12,9 @@ const RightBar = () => {
     const [matches, setMatches] = useState([]);
     const [matchesLoading, setMatchesLoading] = useState(true);
     const [matchesError, setMatchesError] = useState("");
+    const [topPolls, setTopPolls] = useState([]);
+    const [pollsLoading, setPollsLoading] = useState(true);
+    const [pollsError, setPollsError] = useState("");
 
     useEffect(() => {
         const loadTopTeams = async () => {
@@ -32,6 +35,69 @@ const RightBar = () => {
         };
 
         loadTopTeams();
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+
+        const loadTopPolls = async () => {
+            const [pollsResult, resultsResult] = await Promise.all([
+                supabase
+                    .from("polls")
+                    .select("id, title, created_at")
+                    .order("created_at", { ascending: false }),
+                supabase.rpc("get_poll_results"),
+            ]);
+
+            if (!active) return;
+            if (pollsResult.error || resultsResult.error) {
+                const error = pollsResult.error ?? resultsResult.error;
+                console.error("Error loading top polls:", error.message);
+                setPollsError("Nie udało się załadować ankiet.");
+                setPollsLoading(false);
+                return;
+            }
+
+            const resultsByPoll = new Map();
+            (resultsResult.data ?? []).forEach((row) => {
+                const options = resultsByPoll.get(String(row.poll_id)) ?? [];
+                options.push({
+                    id: row.option_id,
+                    name: row.option_name,
+                    votes: Number(row.vote_count) || 0,
+                    totalVotes: Number(row.total_votes) || 0,
+                });
+                resultsByPoll.set(String(row.poll_id), options);
+            });
+
+            const rankedPolls = (pollsResult.data ?? [])
+                .map((poll) => {
+                    const options = resultsByPoll.get(String(poll.id)) ?? [];
+                    options.sort((first, second) =>
+                        second.votes - first.votes || Number(first.id) - Number(second.id)
+                    );
+                    return {
+                        ...poll,
+                        totalVotes: options[0]?.totalVotes ?? 0,
+                        winner: options[0]?.totalVotes > 0 ? options[0] : null,
+                    };
+                })
+                .sort((first, second) =>
+                    second.totalVotes - first.totalVotes ||
+                    new Date(second.created_at).getTime() - new Date(first.created_at).getTime()
+                )
+                .slice(0, 5);
+
+            setTopPolls(rankedPolls);
+            setPollsLoading(false);
+        };
+
+        void loadTopPolls();
+        window.addEventListener("polls-updated", loadTopPolls);
+        return () => {
+            active = false;
+            window.removeEventListener("polls-updated", loadTopPolls);
+        };
     }, []);
 
     useEffect(() => {
@@ -326,10 +392,72 @@ const RightBar = () => {
             <section className="overflow-hidden border border-white/10 bg-bg">
                 <h2 className="flex items-center gap-2 border-b border-white/10 px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-300">
                     <img src={awardsIcon} alt="" aria-hidden="true" className="h-4 w-4 invert opacity-60" />
-                    <Link to="/matches" className="text-gray-400 transition-colors hover:text-white">
+                    <Link to="/awards" className="text-gray-400 transition-colors hover:text-white">
                         UG Awards 2026
                     </Link>
                 </h2>
+                {pollsLoading ? (
+                    <p className="px-4 py-4 text-sm text-gray-400">Ładowanie ankiet...</p>
+                ) : pollsError ? (
+                    <p role="status" className="px-4 py-4 text-sm text-red-300">{pollsError}</p>
+                ) : topPolls.length === 0 ? (
+                    <p className="px-4 py-4 text-sm text-gray-400">Brak ankiet.</p>
+                ) : (
+                    <ol className="grid gap-2 p-2">
+                        {topPolls.map((poll, index) => {
+                            const percentage = poll.totalVotes > 0 && poll.winner
+                                ? (poll.winner.votes / poll.totalVotes) * 100
+                                : 0;
+
+                            return (
+                                <li key={poll.id}>
+                                    <Link
+                                        to="/awards"
+                                        className="block border border-white/[0.07] bg-white/[0.025] px-3 py-3 transition-colors hover:border-white/[0.14] hover:bg-white/[0.05]"
+                                    >
+                                        <span className="flex items-start gap-2">
+                                            <span className="w-4 shrink-0 text-xs font-bold text-gray-500">
+                                                {index + 1}
+                                            </span>
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block break-words text-sm font-medium text-white">
+                                                    {poll.title}
+                                                </span>
+                                                {poll.winner ? (
+                                                    <>
+                                                        <span className="mt-1 flex items-center justify-between gap-2 text-xs text-gray-400">
+                                                            <span className="min-w-0 truncate">{poll.winner.name}</span>
+                                                            <span className="shrink-0 tabular-nums">{percentage.toFixed(1)}%</span>
+                                                        </span>
+                                                        <span
+                                                            role="progressbar"
+                                                            aria-label={`${poll.winner.name}: ${percentage.toFixed(1)}% głosów`}
+                                                            aria-valuemin={0}
+                                                            aria-valuemax={100}
+                                                            aria-valuenow={Math.round(percentage)}
+                                                            className="mt-2 block h-1 w-full overflow-hidden rounded-full bg-white/10"
+                                                        >
+                                                            <span
+                                                                aria-hidden="true"
+                                                                className="block h-full rounded-full bg-gradient-to-r from-primary to-[#8f1b25]"
+                                                                style={{ width: `${percentage}%` }}
+                                                            />
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <span className="mt-1 block text-xs text-gray-400">Brak głosów</span>
+                                                )}
+                                                <span className="mt-1 block text-[11px] text-gray-500">
+                                                    {poll.totalVotes} {poll.totalVotes === 1 ? "głos" : "głosów"}
+                                                </span>
+                                            </span>
+                                        </span>
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                )}
             </section>
         </aside>
     )

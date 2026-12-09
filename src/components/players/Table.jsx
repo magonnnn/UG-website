@@ -1,10 +1,16 @@
 import Row from "./Row.jsx";
 import { useState, useEffect } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { Link } from "react-router-dom";
+import CoachBadge from "../CoachBadge";
 import filterIcon from "../../assets/filter.svg";
 import Pagination from "../Pagination";
 
 const PAGE_SIZE = 25;
+const faceitLevelIcons = import.meta.glob("../../assets/faceit-*lvl.png", {
+    eager: true,
+    import: "default",
+});
 
 const Table = () => {
     const [error, setError] = useState("");
@@ -40,7 +46,8 @@ const Table = () => {
                             coach_teams:teams!teams_coach_id_fkey(id),
                             current_team:teams!players_current_team_fkey(
                                 id,
-                                name
+                                name,
+                                logo
                             )
                         `),
                 ]);
@@ -158,6 +165,9 @@ const Table = () => {
             return (Number(second.faceitElo) - Number(first.faceitElo)) ||
                 (first.name ?? "").localeCompare(second.name ?? "", "pl-PL");
         });
+    const featuredPlayers = filteredPlayers
+        .filter((player) => player.rating != null)
+        .slice(0, 3);
     const pageCount = Math.ceil(filteredPlayers.length / PAGE_SIZE);
     const pagePlayers = filteredPlayers.slice(
         (currentPage - 1) * PAGE_SIZE,
@@ -215,6 +225,107 @@ const Table = () => {
 
             {ratingError && (
                 <p role="status" className="mb-3 text-sm text-amber-300">{ratingError}</p>
+            )}
+
+            {!loading && !ratingLoading && !error && featuredPlayers.length > 0 && (
+                <section className="mb-6">
+                    <div className="grid min-w-0 gap-3 xl:grid-cols-2 2xl:grid-cols-3 2xl:items-end">
+                        {featuredPlayers.map((player, index) => {
+                            const rank = index + 1;
+                            const team = player.current_team;
+                            const teamLogoUrl = team?.logo
+                                ? supabase.storage.from("logos").getPublicUrl(team.logo).data.publicUrl
+                                : null;
+                            const faceitLevelIcon = player.faceitLevel
+                                ? faceitLevelIcons[`../../assets/faceit-${player.faceitLevel}lvl.png`]
+                                : null;
+                            const cardTone = [
+                                "border-amber-300/30 bg-gradient-to-br from-amber-400/[0.12] via-bg to-bg shadow-[0_8px_28px_rgb(251_191_36/8%)]",
+                                "border-slate-300/25 bg-gradient-to-br from-slate-300/[0.09] via-bg to-bg",
+                                "border-orange-400/25 bg-gradient-to-br from-orange-400/[0.09] via-bg to-bg",
+                            ][index];
+                            const badgeTone = [
+                                "border-amber-300/40 bg-gradient-to-br from-amber-300/25 to-amber-600/10 text-amber-200",
+                                "border-slate-300/40 bg-gradient-to-br from-slate-200/20 to-slate-500/10 text-slate-200",
+                                "border-orange-400/40 bg-gradient-to-br from-orange-300/20 to-orange-700/10 text-orange-200",
+                            ][index];
+                            const podiumOrder = featuredPlayers.length === 3
+                                ? [
+                                    "xl:col-span-2 xl:order-1 2xl:col-span-1 2xl:order-2 2xl:-translate-y-2",
+                                    "xl:order-2 2xl:order-1",
+                                    "xl:order-3",
+                                ][index]
+                                : "";
+
+                            return (
+                                <Link
+                                    key={player.id}
+                                    to="/player"
+                                    state={{ id: player.id }}
+                                    aria-label={`${rank}. miejsce: ${player.name}, rating ${player.rating.toFixed(2)}`}
+                                    className={`group relative isolate flex min-h-60 min-w-0 flex-col justify-between overflow-hidden rounded-sm border p-4 transition duration-200 hover:-translate-y-1 hover:border-white/30 sm:p-5 ${cardTone
+                                        } ${podiumOrder}`}
+                                >
+                                    {teamLogoUrl && (
+                                        <img
+                                            src={teamLogoUrl}
+                                            alt=""
+                                            aria-hidden="true"
+                                            className="pointer-events-none absolute -right-4 -top-3 z-0 h-44 w-44 object-contain opacity-[0.12] transition-opacity group-hover:opacity-[0.18]"
+                                        />
+                                    )}
+                                    <span
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-r from-bg via-bg/75 to-transparent"
+                                    />
+                                    <div className="relative z-10">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-sm font-extrabold tabular-nums ${badgeTone}`}>
+                                                {rank}
+                                            </span>
+                                        </div>
+                                        <h3 className={`mt-4 break-words font-bold text-white ${rank === 1 ? "text-2xl" : "text-xl"}`}>
+                                            {player.name}
+                                        </h3>
+                                        <div className="mt-2 flex min-w-0 items-center gap-2 text-xs text-gray-400">
+                                            {teamLogoUrl ? (
+                                                <img
+                                                    src={teamLogoUrl}
+                                                    alt={team?.name ?? "Logo drużyny"}
+                                                    className="h-6 w-6 shrink-0 object-contain"
+                                                />
+                                            ) : (
+                                                <span className="h-6 w-6 shrink-0 rounded-full bg-white/[0.06]" />
+                                            )}
+                                            <span className="min-w-0 truncate">
+                                                {team?.name ?? (player.coach_teams?.length ? "Coach" : "Bez drużyny")}
+                                            </span>
+                                            {player.coach_teams?.length > 0 && <CoachBadge />}
+                                        </div>
+                                    </div>
+                                    <dl className="relative z-10 mt-6 grid grid-cols-2 gap-2">
+                                        <div className="min-w-0 pt-2">
+                                            <dt className="text-[9px] font-semibold uppercase tracking-wider text-gray-500">
+                                                Rating
+                                            </dt>
+                                            <dd className="mt-1 truncate text-lg font-bold tabular-nums text-white">
+                                                {player.rating.toFixed(2)}
+                                            </dd>
+                                        </div>
+                                        <div className="min-w-0 pt-2">
+                                            <dt className="text-[9px] font-semibold uppercase tracking-wider text-gray-500">
+                                                FACEIT ELO
+                                            </dt>
+                                            <dd className="mt-1 truncate text-lg font-bold tabular-nums text-white">
+                                                {player.faceitElo ?? "-"}
+                                            </dd>
+                                        </div>
+                                    </dl>
+                                </Link>
+                            );
+                        })}
+                    </div>
+                </section>
             )}
 
             <div className="overflow-x-auto">
