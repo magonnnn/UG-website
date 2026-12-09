@@ -65,10 +65,12 @@ const Player = () => {
     const [recentStats, setRecentStats] = useState(null);
     const [recentStatsLoading, setRecentStatsLoading] = useState(false);
     const [recentStatsError, setRecentStatsError] = useState("");
+    const [recentStatsForSteamId, setRecentStatsForSteamId] = useState(null);
     const [websiteMatches, setWebsiteMatches] = useState([]);
     const [websiteMatchesLoading, setWebsiteMatchesLoading] = useState(false);
     const [websiteMatchesError, setWebsiteMatchesError] = useState("");
-    const [activeBtn, setActiveBtn] = useState(1);
+    const [websiteMatchesPendingCount, setWebsiteMatchesPendingCount] = useState(0);
+    const [activeBtn, setActiveBtn] = useState(2);
 
     useEffect(() => {
         let active = true;
@@ -173,47 +175,90 @@ const Player = () => {
         let active = true;
         const steamid64 = player.steamid64;
 
-        async function fetchFaceitPlayer() {
+        async function loadCachedFaceitPlayer() {
             setFaceitPlayer({});
             setRecentStats(null);
+            setRecentStatsForSteamId(null);
             setRecentStatsError("");
             setWebsiteMatches([]);
             setWebsiteMatchesError("");
+            setWebsiteMatchesPendingCount(0);
             setWebsiteMatchesLoading(false);
-            setRecentStatsLoading(Boolean(steamid64));
+            setRecentStatsLoading(false);
             if (!steamid64) return;
+
+            const { data, error } = await supabase
+                .from("faceit_player_rating_cache")
+                .select("faceit_player_id, faceit_elo, faceit_level")
+                .eq("steamid64", steamid64)
+                .maybeSingle();
+
+            if (!active) return;
+            if (error) {
+                console.error("FACEIT player cache error:", error.message);
+                return;
+            }
+            if (data?.faceit_player_id) {
+                setFaceitPlayer({
+                    steamid64,
+                    profile: {
+                        player_id: data.faceit_player_id,
+                        faceit_url: `https://www.faceit.com/{lang}/players/${data.faceit_player_id}`,
+                        games: {
+                            cs2: {
+                                faceit_elo: data.faceit_elo,
+                                skill_level: data.faceit_level,
+                            },
+                        },
+                    },
+                });
+            }
+        }
+        void loadCachedFaceitPlayer();
+
+        return () => {
+            active = false;
+        };
+    }, [player.steamid64]);
+
+    useEffect(() => {
+        let active = true;
+        const steamid64 = player.steamid64;
+
+        if (!steamid64 || activeBtn !== 1 || recentStatsForSteamId === steamid64) {
+            return undefined;
+        }
+
+        async function fetchRecentFaceitStats() {
+            setRecentStatsLoading(true);
+            setRecentStatsError("");
 
             try {
                 const { data, error } = await supabase.functions.invoke("faceit-player-stats", {
                     body: { steamid64 },
                 });
 
-                if (error) {
-                    throw error;
-                }
-
+                if (error) throw error;
                 if (active) {
-                    setFaceitPlayer({ steamid64, profile: data.profile });
                     setRecentStats(data.recentStats);
-                    setRecentStatsError("");
+                    setRecentStatsForSteamId(steamid64);
                 }
             } catch (error) {
                 if (active) {
                     console.error("FACEIT player stats error:", error);
                     setRecentStatsError("Nie udało się pobrać statystyk FACEIT.");
+                    setRecentStatsForSteamId(steamid64);
                 }
             } finally {
-                if (active) {
-                    setRecentStatsLoading(false);
-                }
+                if (active) setRecentStatsLoading(false);
             }
         }
-        fetchFaceitPlayer();
 
+        void fetchRecentFaceitStats();
         return () => {
             active = false;
         };
-    }, [player.steamid64]);
+    }, [activeBtn, player.steamid64, recentStatsForSteamId]);
 
     useEffect(() => {
         let active = true;
@@ -238,6 +283,7 @@ const Player = () => {
 
             setWebsiteMatchesLoading(true);
             setWebsiteMatchesError("");
+            setWebsiteMatchesPendingCount(0);
 
             try {
                 const matchSelect = `
@@ -298,12 +344,14 @@ const Player = () => {
                 }
 
                 const statsByMatchId = new Map();
+                let pendingMatchCount = 0;
                 const statsBatchSize = 100;
                 for (let index = 0; index < siteMatchIds.length; index += statsBatchSize) {
                     const { data: statsData, error: statsError } = await supabase.functions.invoke(
                         "faceit-player-stats",
                         {
                             body: {
+                                action: "cached-website-match-stats",
                                 steamid64: player.steamid64,
                                 siteMatchIds: siteMatchIds.slice(index, index + statsBatchSize),
                             },
@@ -318,6 +366,7 @@ const Player = () => {
                     statsData.matchStats.forEach((stats) => {
                         statsByMatchId.set(stats.matchId, stats);
                     });
+                    pendingMatchCount += Number(statsData.pendingMatchCount) || 0;
                 }
 
                 const matchesWithStats = siteMatches
@@ -327,7 +376,10 @@ const Player = () => {
                     }))
                     .filter((match) => match.stats);
 
-                if (active) setWebsiteMatches(matchesWithStats);
+                if (active) {
+                    setWebsiteMatches(matchesWithStats);
+                    setWebsiteMatchesPendingCount(pendingMatchCount);
+                }
             } catch (loadError) {
                 if (!active) return;
                 console.error("Error loading player's website matches:", loadError);
@@ -702,34 +754,34 @@ const Player = () => {
                         <h2 className="border-b border-white/10 px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-400">
                             Statystyki
                         </h2>
-                        {recentStatsLoading ? (
+                        <div className="relative isolate ms-4 mt-3 inline-flex w-fit rounded-xl border border-white/10 bg-bg-light p-1 shadow-inner shadow-black/20">
+                            <span
+                                aria-hidden="true"
+                                className={`absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-lg bg-gradient-to-br from-primary to-[#8f1b25] shadow-[0_2px_12px_rgb(180_35_45/35%)] ring-1 ring-white/10 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${activeBtn === 2 ? "translate-x-full" : ""}`}
+                            />
+                            <button
+                                type="button"
+                                aria-pressed={activeBtn === 1}
+                                className={`relative z-10 min-w-32 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${activeBtn === 1 ? "text-white" : "text-gray-400 hover:text-white"}`}
+                                onClick={() => setActiveBtn(1)}
+                            >
+                                FACEIT
+                            </button>
+                            <button
+                                type="button"
+                                aria-pressed={activeBtn === 2}
+                                className={`relative z-10 min-w-32 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${activeBtn === 2 ? "text-white" : "text-gray-400 hover:text-white"}`}
+                                onClick={() => setActiveBtn(2)}
+                            >
+                                STRONA
+                            </button>
+                        </div>
+                        {activeBtn === 1 && recentStatsLoading ? (
                             <p className="px-4 py-5 text-sm text-gray-500">Pobieranie statystyk...</p>
-                        ) : recentStatsError ? (
+                        ) : activeBtn === 1 && recentStatsError ? (
                             <p role="status" className="px-4 py-5 text-sm text-red-300">{recentStatsError}</p>
-                        ) : recentStats?.matches > 0 ? (
+                        ) : activeBtn === 2 || recentStats?.matches > 0 ? (
                             <>
-                                <div className="relative isolate inline-flex w-fit rounded-xl border border-white/10 bg-bg-light p-1 shadow-inner shadow-black/20 mt-3 ms-4">
-                                    <span
-                                        aria-hidden="true"
-                                        className={`absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-lg bg-gradient-to-br from-primary to-[#8f1b25] shadow-[0_2px_12px_rgb(180_35_45/35%)] ring-1 ring-white/10 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${activeBtn === 2 ? "translate-x-full" : ""}`}
-                                    />
-                                    <button
-                                        type="button"
-                                        aria-pressed={activeBtn === 1}
-                                        className={`relative z-10 min-w-32 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${activeBtn === 1 ? "text-white" : "text-gray-400 hover:text-white"}`}
-                                        onClick={() => setActiveBtn(1)}
-                                    >
-                                        FACEIT
-                                    </button>
-                                    <button
-                                        type="button"
-                                        aria-pressed={activeBtn === 2}
-                                        className={`relative z-10 min-w-32 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${activeBtn === 2 ? "text-white" : "text-gray-400 hover:text-white"}`}
-                                        onClick={() => setActiveBtn(2)}
-                                    >
-                                        STRONA
-                                    </button>
-                                </div>
                                 <>
                                     {activeBtn === 1 ? (
                                         <section>
@@ -889,10 +941,17 @@ const Player = () => {
                                                 </p>
                                             ) : websiteMatchHistory.length === 0 ? (
                                                 <p className="px-4 py-5 text-sm text-gray-500">
-                                                    Brak zakończonych meczów tego gracza zarejestrowanych na stronie.
+                                                    {websiteMatchesPendingCount > 0
+                                                        ? `Statystyki ${websiteMatchesPendingCount} meczów są uzupełniane w tle.`
+                                                        : "Brak zakończonych meczów tego gracza zarejestrowanych na stronie."}
                                                 </p>
                                             ) : (
                                                 <>
+                                                    {websiteMatchesPendingCount > 0 && (
+                                                        <p className="pt-4 text-xs text-gray-500">
+                                                            Statystyki {websiteMatchesPendingCount} kolejnych meczów są uzupełniane w tle.
+                                                        </p>
+                                                    )}
                                                     <dl className="grid grid-cols-2 gap-3 my-4 sm:grid-cols-3">
                                                         {[
                                                             ["Mecze", websiteMatchHistory.length],

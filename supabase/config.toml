@@ -38,6 +38,12 @@ verify_jwt = false
 import_map = "./functions/faceit-player-stats/deno.json"
 entrypoint = "./functions/faceit-player-stats/index.ts"
 
+[functions.faceit-player-ratings-refresh]
+enabled = true
+verify_jwt = false
+import_map = "./functions/faceit-player-ratings-refresh/deno.json"
+entrypoint = "./functions/faceit-player-ratings-refresh/index.ts"
+
 [functions.faceit-match-leaderboard]
 enabled = true
 verify_jwt = false
