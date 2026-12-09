@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import logo from "../assets/logo.png";
 import menuIcon from "../assets/menu.svg";
@@ -60,35 +60,50 @@ const getUserProfile = async (user) => {
 };
 
 const Navbar = () => {
+    const location = useLocation();
     const [user, setUser] = useState(null);
     const [profile, setProfile] = useState(null);
     const [authReady, setAuthReady] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
-    const [selectedPage, setSelectedPage] = useState("Start");
+    const [rozgrywkiOpen, setRozgrywkiOpen] = useState(false);
+    const [rankingiOpen, setRankingiOpen] = useState(false);
 
     const navItems = [
         { to: "/", label: "Start" },
-        { to: "/ranking", label: "Ranking" },
-        { to: "/players", label: "Gracze" },
-        { to: "/matches", label: "Mecze" },
-        { to: "/results", label: "Wyniki" },
         { to: "/contact", label: "Kontakt" },
         { to: "/partners", label: "Partnerzy" },
-        { to: "/tournaments", label: "Turnieje" },
         { to: "/announcements", label: "Ogłoszenia" },
         { to: "/transfers", label: "Transfery" },
+        { to: "/awards", label: "UG Awards 2026" }
     ];
 
-    const renderNavLinks = (mobile = false) => navItems.map(({ to, label, featured }) => (
-        <Link
-            key={to}
-            to={to}
-            onClick={() => { setMenuOpen(false); setSelectedPage(label); }}
-            className={`${mobile ? "w-full " : ""} ${selectedPage === label ? "bg-white/10" : ""} shrink-0 rounded px-5 py-2 text-md font-semibold text-gray-300 transition-colors hover:bg-white/5 hover:text-white`}
-        >
-            {label}
-        </Link>
-    ));
+    const rankingiItems = [
+        { to: "/players", label: "Gracze" },
+        { to: "/ranking", label: "Ranking UG" },
+    ];
+
+    const rozgrywkiItems = [
+        { to: "/results", label: "Wyniki" },
+        { to: "/matches", label: "Mecze" },
+        { to: "/tournaments", label: "Turnieje" },
+    ];
+
+    const labelsByPath = [
+        ["/", "Start"],
+        ["/players", "Gracze"],
+        ["/ranking", "Ranking UG"],
+        ["/results", "Wyniki"],
+        ["/matches", "Mecze"],
+        ["/tournaments", "Turnieje"],
+        ["/contact", "Kontakt"],
+        ["/partners", "Partnerzy"],
+        ["/announcements", "Ogłoszenia"],
+        ["/transfers", "Transfery"],
+        ["/awards", "UG Awards 2026"],
+    ];
+    const activeLabel = labelsByPath.find(([to]) =>
+        to === "/" ? location.pathname === "/" : location.pathname.startsWith(to)
+    )?.[1];
 
     useEffect(() => {
         let mounted = true;
@@ -196,7 +211,118 @@ const Navbar = () => {
                         </Link>
                     </div>
                     <div className="hidden items-center gap-1 xl:flex">
-                        {renderNavLinks()}
+                        {navItems.slice(0, 1).map(({ to, label }) => (
+                            <Link
+                                key={to}
+                                to={to}
+                                onClick={() => setMenuOpen(false)}
+                                className={`${activeLabel === label ? "bg-white/10" : ""} shrink-0 rounded px-5 py-2 text-md font-semibold text-gray-300 transition-colors hover:bg-white/5 hover:text-white`}
+                            >
+                                {label}
+                            </Link>
+                        ))}
+                        <div className="group relative">
+                            <button
+                                type="button"
+                                className={`flex shrink-0 items-center gap-1 rounded px-5 py-2 text-md font-semibold transition-colors hover:bg-white/5 hover:text-white ${rankingiItems.some(({ label }) => activeLabel === label)
+                                    ? "bg-white/10 text-white"
+                                    : "text-gray-300"
+                                    }`}
+                                aria-haspopup="menu"
+                            >
+                                Rankingi
+                                <svg
+                                    viewBox="0 0 20 20"
+                                    fill="currentColor"
+                                    aria-hidden="true"
+                                    className="h-4 w-4 transition-transform group-hover:rotate-180 group-focus-within:rotate-180"
+                                >
+                                    <path
+                                        fillRule="evenodd"
+                                        d="M5.22 7.22a.75.75 0 0 1 1.06 0L10 10.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.28a.75.75 0 0 1 0-1.06Z"
+                                        clipRule="evenodd"
+                                    />
+                                </svg>
+                            </button>
+                            <div
+                                role="menu"
+                                className="invisible absolute left-0 top-full z-50 min-w-44 pt-2 opacity-0 transition-all group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                            >
+                                <div className="grid gap-1 rounded-md border border-white/10 bg-[#171717] p-2 shadow-xl">
+                                    {rankingiItems.map(({ to, label }) => (
+                                        <Link
+                                            key={to}
+                                            to={to}
+                                            role="menuitem"
+                                            onClick={() => setMenuOpen(false)}
+                                            className={`rounded px-4 py-2 text-sm font-semibold transition-colors ${activeLabel === label
+                                                ? "bg-white/10 text-white"
+                                                : "text-gray-300 hover:bg-white/5 hover:text-white"
+                                                }`}
+                                        >
+                                            {label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="group relative">
+                            <button
+                                type="button"
+                                className={`flex shrink-0 items-center gap-1 rounded px-5 py-2 text-md font-semibold transition-colors hover:bg-white/5 hover:text-white ${rozgrywkiItems.some(({ label }) => activeLabel === label)
+                                    ? "bg-white/10 text-white"
+                                    : "text-gray-300"
+                                    }`}
+                                aria-haspopup="menu"
+                            >
+                                Rozgrywki
+                                <svg
+                                    viewBox="0 0 20 20"
+                                    fill="currentColor"
+                                    aria-hidden="true"
+                                    className="h-4 w-4 transition-transform group-hover:rotate-180 group-focus-within:rotate-180"
+                                >
+                                    <path
+                                        fillRule="evenodd"
+                                        d="M5.22 7.22a.75.75 0 0 1 1.06 0L10 10.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.28a.75.75 0 0 1 0-1.06Z"
+                                        clipRule="evenodd"
+                                    />
+                                </svg>
+                            </button>
+                            <div
+                                role="menu"
+                                className="invisible absolute left-0 top-full z-50 min-w-44 pt-2 opacity-0 transition-all group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                            >
+                                <div className="grid gap-1 rounded-md border border-white/10 bg-[#171717] p-2 shadow-xl">
+                                    {rozgrywkiItems.map(({ to, label }) => (
+                                        <Link
+                                            key={to}
+                                            to={to}
+                                            role="menuitem"
+                                            onClick={() => {
+                                                setMenuOpen(false);
+                                            }}
+                                            className={`rounded px-4 py-2 text-sm font-semibold transition-colors ${activeLabel === label
+                                                ? "bg-white/10 text-white"
+                                                : "text-gray-300 hover:bg-white/5 hover:text-white"
+                                                }`}
+                                        >
+                                            {label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                        {navItems.slice(1).map(({ to, label }) => (
+                            <Link
+                                key={to}
+                                to={to}
+                                onClick={() => setMenuOpen(false)}
+                                className={`${activeLabel === label ? "bg-white/10" : ""} shrink-0 rounded px-5 py-2 text-md font-semibold text-gray-300 transition-colors hover:bg-white/5 hover:text-white`}
+                            >
+                                {label}
+                            </Link>
+                        ))}
                     </div>
                     <div className="ml-auto hidden items-center justify-end gap-4 xl:flex">
                         {profile?.role === "admin" && (
@@ -238,7 +364,115 @@ const Navbar = () => {
                 {menuOpen && (
                     <div id="mobile-navigation" className="mt-3 grid gap-1 border-t border-white/10 pt-3 xl:hidden">
                         <div className="grid gap-1">
-                            {renderNavLinks(true)}
+                            {navItems.slice(0, 1).map(({ to, label }) => (
+                                <Link
+                                    key={to}
+                                    to={to}
+                                    onClick={() => setMenuOpen(false)}
+                                    className={`w-full rounded px-5 py-2 text-md font-semibold transition-colors ${activeLabel === label
+                                        ? "bg-white/10 text-white"
+                                        : "text-gray-300 hover:bg-white/5 hover:text-white"
+                                        }`}
+                                >
+                                    {label}
+                                </Link>
+                            ))}
+                            <button
+                                type="button"
+                                aria-expanded={rankingiOpen}
+                                onClick={() => setRankingiOpen((open) => !open)}
+                                className={`flex w-full items-center justify-between rounded px-5 py-2 text-left text-md font-semibold transition-colors hover:bg-white/5 hover:text-white ${rankingiItems.some(({ label }) => activeLabel === label)
+                                    ? "bg-white/10 text-white"
+                                    : "text-gray-300"
+                                    }`}
+                            >
+                                Rankingi
+                                <svg
+                                    viewBox="0 0 20 20"
+                                    fill="currentColor"
+                                    aria-hidden="true"
+                                    className={`h-4 w-4 transition-transform ${rankingiOpen ? "rotate-180" : ""}`}
+                                >
+                                    <path
+                                        fillRule="evenodd"
+                                        d="M5.22 7.22a.75.75 0 0 1 1.06 0L10 10.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.28a.75.75 0 0 1 0-1.06Z"
+                                        clipRule="evenodd"
+                                    />
+                                </svg>
+                            </button>
+                            {rankingiOpen && (
+                                <div className="ml-3 grid gap-1 border-l border-white/10 pl-2">
+                                    {rankingiItems.map(({ to, label }) => (
+                                        <Link
+                                            key={to}
+                                            to={to}
+                                            onClick={() => {
+                                                setMenuOpen(false);
+                                                setRankingiOpen(false);
+                                            }}
+                                            className={`rounded px-5 py-2 text-md font-semibold transition-colors ${activeLabel === label
+                                                ? "bg-white/10 text-white"
+                                                : "text-gray-300 hover:bg-white/5 hover:text-white"
+                                                }`}
+                                        >
+                                            {label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                aria-expanded={rozgrywkiOpen}
+                                onClick={() => setRozgrywkiOpen((open) => !open)}
+                                className="flex w-full items-center justify-between rounded px-5 py-2 text-left text-md font-semibold text-gray-300 transition-colors hover:bg-white/5 hover:text-white"
+                            >
+                                Rozgrywki
+                                <svg
+                                    viewBox="0 0 20 20"
+                                    fill="currentColor"
+                                    aria-hidden="true"
+                                    className={`h-4 w-4 transition-transform ${rozgrywkiOpen ? "rotate-180" : ""}`}
+                                >
+                                    <path
+                                        fillRule="evenodd"
+                                        d="M5.22 7.22a.75.75 0 0 1 1.06 0L10 10.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 8.28a.75.75 0 0 1 0-1.06Z"
+                                        clipRule="evenodd"
+                                    />
+                                </svg>
+                            </button>
+                            {rozgrywkiOpen && (
+                                <div className="ml-3 grid gap-1 border-l border-white/10 pl-2">
+                                    {rozgrywkiItems.map(({ to, label }) => (
+                                        <Link
+                                            key={to}
+                                            to={to}
+                                            onClick={() => {
+                                                setMenuOpen(false);
+                                                setRozgrywkiOpen(false);
+                                            }}
+                                            className={`rounded px-5 py-2 text-md font-semibold transition-colors ${activeLabel === label
+                                                ? "bg-white/10 text-white"
+                                                : "text-gray-300 hover:bg-white/5 hover:text-white"
+                                                }`}
+                                        >
+                                            {label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                            {navItems.slice(1).map(({ to, label }) => (
+                                <Link
+                                    key={to}
+                                    to={to}
+                                    onClick={() => setMenuOpen(false)}
+                                    className={`w-full rounded px-5 py-2 text-md font-semibold transition-colors ${activeLabel === label
+                                        ? "bg-white/10 text-white"
+                                        : "text-gray-300 hover:bg-white/5 hover:text-white"
+                                        }`}
+                                >
+                                    {label}
+                                </Link>
+                            ))}
                         </div>
                         <div className="mt-2 flex flex-col gap-2 border-t border-white/10 pt-3">
                             {profile?.role === "admin" && (

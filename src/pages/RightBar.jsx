@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import rankingIcon from "../assets/ranking.svg";
 import matchIcon from "../assets/match.svg";
 import clockIcon from "../assets/clock.svg";
+import awardsIcon from "../assets/awards.svg";
 
 const RightBar = () => {
     const [teams, setTeams] = useState([]);
@@ -318,6 +319,14 @@ const RightBar = () => {
                         })}
                     </div>
                 )}
+            </section>
+            <section className="overflow-hidden border border-white/10 bg-bg">
+                <h2 className="flex items-center gap-2 border-b border-white/10 px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-300">
+                    <img src={awardsIcon} alt="" aria-hidden="true" className="h-4 w-4 invert opacity-60" />
+                    <Link to="/matches" className="text-gray-400 transition-colors hover:text-white">
+                        UG Awards 2026
+                    </Link>
+                </h2>
             </section>
         </aside>
     )
